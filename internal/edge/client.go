@@ -471,6 +471,11 @@ func (c *Client) requestTimeout(path string) time.Duration {
 	if path == "/_hawser/compose" {
 		return time.Duration(c.cfg.ComposeTimeout) * time.Second
 	}
+	// Prune responses are streams and can legitimately run for minutes on a
+	// large image/volume store; 0 means no timeout (see handleRequest).
+	if docker.IsLongRunningRequest(path) {
+		return 0
+	}
 	return time.Duration(c.cfg.RequestTimeout) * time.Second
 }
 
@@ -494,7 +499,15 @@ func (c *Client) handleRequest(req *protocol.RequestMessage) {
 	// their own, separately configurable timeout (see requestTimeout) since
 	// image pulls, container recreation and depends_on health-check waits can
 	// legitimately run far longer than a normal Docker API call.
-	ctx, cancel := context.WithTimeout(context.Background(), c.requestTimeout(req.Path))
+	timeout := c.requestTimeout(req.Path)
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(context.Background(), timeout)
+	} else {
+		// 0 = no timeout (long-running requests such as prune)
+		ctx, cancel = context.WithCancel(context.Background())
+	}
 	defer cancel()
 
 	// Check if this is a compose operation

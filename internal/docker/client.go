@@ -166,6 +166,19 @@ func (c *Client) Request(ctx context.Context, method, path string, headers map[s
 	return resp, err
 }
 
+// IsLongRunningRequest reports whether path targets a Docker API endpoint
+// whose response streams until the daemon finishes work that can easily
+// outlast the default request timeout. Prune endpoints (images, containers,
+// volumes, networks, build cache, system) are the canonical example: they
+// return a chunked JSON stream and can run for minutes on a large store,
+// especially with Podman.
+func IsLongRunningRequest(path string) bool {
+	if q := strings.IndexByte(path, '?'); q >= 0 {
+		path = path[:q]
+	}
+	return strings.HasSuffix(path, "/prune")
+}
+
 // RequestRaw makes a request without API versioning (for proxying)
 func (c *Client) RequestRaw(ctx context.Context, method, path string, headers map[string]string, body io.Reader) (*http.Response, error) {
 	url := fmt.Sprintf("http://localhost%s", path)

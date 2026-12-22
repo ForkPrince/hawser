@@ -7,12 +7,39 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+// TestPreferPodmanProviders_ResolvesSocketSymlink: podman-docker ships
+// /var/run/docker.sock as a symlink to the podman socket. Matching on the
+// literal path would classify the host as Docker and probe docker compose
+// first, even though every command would hit Podman.
+func TestPreferPodmanProviders_ResolvesSocketSymlink(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "podman.sock")
+	if err := os.WriteFile(real, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "docker.sock")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+
+	if !preferPodmanProviders(link) {
+		t.Fatalf("preferPodmanProviders(%q) = false, want true via symlink target %q", link, real)
+	}
+	if !preferPodmanProviders(real) {
+		t.Fatalf("preferPodmanProviders(%q) = false, want true", real)
+	}
+	if preferPodmanProviders(filepath.Join(dir, "docker.sock.real")) {
+		t.Fatal("preferPodmanProviders classified a non-podman path as podman")
+	}
+}
 
 // TestExecuteEmitsLines verifies that Execute reports complete lines through
 // the onLine callback as they arrive. "ps" with no compose file present is a

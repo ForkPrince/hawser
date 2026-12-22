@@ -161,7 +161,10 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	// Make request to Docker - use StreamRequest for streaming endpoints (no timeout)
 	var resp *http.Response
 	var err error
-	if isStreamingRequest(r.URL.Path, r.Method) {
+	if isStreamingRequest(r.URL.Path, r.Method) || docker.IsLongRunningRequest(r.URL.Path) {
+		// Prune responses are streams too and can outlast the request
+		// timeout on a large store, so they share the no-timeout client.
+		// Their body is still copied below as one normal response.
 		resp, err = s.dockerClient.StreamRequest(ctx, r.Method, r.URL.RequestURI(), headers, r.Body)
 	} else {
 		resp, err = s.dockerClient.RequestRaw(ctx, r.Method, r.URL.RequestURI(), headers, r.Body)

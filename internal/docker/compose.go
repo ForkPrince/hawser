@@ -76,6 +76,17 @@ func (c *ComposeClient) SetSystemdMode(mode string) {
 	c.systemdMode = mode
 }
 
+// preferPodmanProviders reports whether the container socket actually belongs
+// to Podman. The path is often a compatibility symlink (podman-docker points
+// /var/run/docker.sock at the podman socket), so resolve symlinks before
+// matching on the name; the literal path would otherwise look like Docker.
+func preferPodmanProviders(socketPath string) bool {
+	if resolved, err := filepath.EvalSymlinks(socketPath); err == nil {
+		socketPath = resolved
+	}
+	return strings.Contains(socketPath, "podman")
+}
+
 // detectComposeCommand checks which compose command is available.
 // A podman socket puts podman providers first; otherwise docker providers win.
 func (c *ComposeClient) detectComposeCommand() error {
@@ -105,7 +116,7 @@ func (c *ComposeClient) detectComposeCommand() error {
 	// A podman socket means the Docker CLI (if present) would only be a
 	// compatibility shim — prefer native podman tooling in that case.
 	probes := dockerFirst
-	if strings.Contains(c.dockerSocket, "podman") {
+	if preferPodmanProviders(c.dockerSocket) {
 		probes = podmanFirst
 	}
 
@@ -483,6 +494,14 @@ func (c *ComposeClient) Execute(ctx context.Context, op *ComposeOperation, onLin
 		projectDir := stackDir
 		if projectDir == "" {
 			projectDir = op.WorkDir
+		}
+		// A down/stop request may carry neither files nor WorkDir; the stack
+		// still lives in the configured stacks directory (same assumption as
+		// the deletion sync below).
+		if projectDir == "" && c.stacksDir != "" {
+			if abs, err := filepath.Abs(filepath.Join(c.stacksDir, op.ProjectName)); err == nil {
+				projectDir = abs
+			}
 		}
 		if projectDir != "" {
 			switch op.Operation {

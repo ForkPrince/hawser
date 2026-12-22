@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -125,6 +126,43 @@ func TestFindComposeUnitProbesUserScopeWithRuntimeDir(t *testing.T) {
 		}
 	}
 	t.Fatalf("user scope not probed with XDG_RUNTIME_DIR set: %v", *calls)
+}
+
+// TestExecuteDownFindsUnitViaStacksDir: a down request that carries neither
+// files nor WorkDir still resolves the project directory from STACKS_DIR, so
+// the owning unit is found and stopped.
+func TestExecuteDownFindsUnitViaStacksDir(t *testing.T) {
+	dir := t.TempDir()
+	stackDir := filepath.Join(dir, "4get")
+	if err := os.MkdirAll(stackDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(stackDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, restore := stubSystemd(t, loadedUnit(resolved))
+	defer restore()
+
+	c := trueComposeClient()
+	c.stacksDir = dir
+	res, execErr := c.Execute(context.Background(), &ComposeOperation{
+		Operation:   "down",
+		ProjectName: "4get",
+	}, nil)
+	if execErr != nil {
+		t.Fatalf("Execute: %v", execErr)
+	}
+	if !res.Success {
+		t.Fatalf("Success = false, error = %q", res.Error)
+	}
+	want := "system stop podman-compose@4get.service"
+	for _, call := range *calls {
+		if call == want {
+			return
+		}
+	}
+	t.Fatalf("systemctl calls = %v, want %q", *calls, want)
 }
 
 // trueComposeClient returns a ComposeClient whose compose binary is the unix

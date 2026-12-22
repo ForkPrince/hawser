@@ -2,6 +2,26 @@ package docker
 
 import "testing"
 
+func TestIsLongRunningRequest(t *testing.T) {
+	cases := map[string]bool{
+		"/v1.44/images/prune":                               true,
+		"/images/prune?filters=%7B%22dangling%22%3Atrue%7D": true,
+		"/v1.44/containers/prune":                           true,
+		"/v1.44/volumes/prune":                              true,
+		"/v1.44/networks/prune":                             true,
+		"/v1.44/build/prune":                                true,
+		"/v1.44/system/prune":                               true,
+		"/v1.44/images/json":                                false,
+		"/v1.44/images/pruneExtra":                          false,
+		"/v1.44/exec/abc/start":                             false,
+	}
+	for path, want := range cases {
+		if got := IsLongRunningRequest(path); got != want {
+			t.Errorf("IsLongRunningRequest(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
 func TestContainerAttachPath_EscapesID(t *testing.T) {
 	cases := []struct {
 		name        string

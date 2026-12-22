@@ -197,6 +197,8 @@ func TestRequestTimeout_ComposeGetsOwnBudget(t *testing.T) {
 	}{
 		{"compose path gets ComposeTimeout", "/_hawser/compose", 900 * time.Second},
 		{"regular docker path gets RequestTimeout", "/containers/json", 30 * time.Second},
+		{"image prune gets no timeout", "/v1.44/images/prune?filters=%7B%7D", 0},
+		{"system prune gets no timeout", "/v1.44/system/prune", 0},
 		{"path containing compose as substring is not special-cased", "/_hawser/compose/logs", 30 * time.Second},
 		{"root path gets RequestTimeout", "/", 30 * time.Second},
 	}
