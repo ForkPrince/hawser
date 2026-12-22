@@ -100,6 +100,33 @@ func TestFindComposeUnitNilWithoutSystemd(t *testing.T) {
 	}
 }
 
+func TestFindComposeUnitSkipsUserScopeWithoutRuntimeDir(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	calls, restore := stubSystemd(t, loadedUnit(t.TempDir()))
+	defer restore()
+
+	findComposeUnit(context.Background(), t.TempDir(), "4get")
+	for _, call := range *calls {
+		if strings.HasPrefix(call, "user ") {
+			t.Fatalf("user scope probed without XDG_RUNTIME_DIR: %v", *calls)
+		}
+	}
+}
+
+func TestFindComposeUnitProbesUserScopeWithRuntimeDir(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	calls, restore := stubSystemd(t, loadedUnit(t.TempDir()))
+	defer restore()
+
+	findComposeUnit(context.Background(), t.TempDir(), "4get")
+	for _, call := range *calls {
+		if strings.HasPrefix(call, "user ") {
+			return
+		}
+	}
+	t.Fatalf("user scope not probed with XDG_RUNTIME_DIR set: %v", *calls)
+}
+
 // trueComposeClient returns a ComposeClient whose compose binary is the unix
 // "true" command: every compose invocation succeeds silently, so tests can
 // exercise Execute's systemd routing without a container runtime.

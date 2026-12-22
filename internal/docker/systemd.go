@@ -83,6 +83,12 @@ func findComposeUnit(ctx context.Context, projectDir, projectName string) *syste
 	}
 
 	for _, user := range []bool{false, true} {
+		// systemctl --user reaches the per-user manager through
+		// $XDG_RUNTIME_DIR/bus; without it every probe can only fail with
+		// "Failed to connect to bus", so skip the whole scope.
+		if user && os.Getenv("XDG_RUNTIME_DIR") == "" {
+			continue
+		}
 		for _, name := range candidates {
 			out, err := systemctlRun(ctx, user, "show", name, "-p", "LoadState,WorkingDirectory", "--value")
 			if err != nil {
