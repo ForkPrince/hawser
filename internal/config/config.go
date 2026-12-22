@@ -54,6 +54,11 @@ type Config struct {
 	// Stack files directory
 	StacksDir string // Directory for stack files, default: /data/stacks
 
+	// Compose lifecycle integration with systemd units (podman-compose@/
+	// docker-compose@): "auto" resyncs the owning unit after up/down/start/
+	// stop/restart, "off" disables. Default: auto
+	ComposeSystemd string
+
 	// Version info (set by main.go from ldflags)
 	Version string
 	Commit  string
@@ -103,6 +108,9 @@ func Load() (*Config, error) {
 
 		// Stack files directory
 		StacksDir: getEnvString("STACKS_DIR", "/data/stacks"),
+
+		// Compose systemd unit integration
+		ComposeSystemd: getEnvString("COMPOSE_SYSTEMD_UNITS", "auto"),
 	}
 
 	// Validate configuration

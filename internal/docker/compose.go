@@ -53,6 +53,7 @@ type ComposeClient struct {
 	composeChecked bool
 	apiVersion     string // Docker API version to use (for version negotiation)
 	stacksDir      string // Base directory for stack files
+	systemdMode    string // "auto" (default) resyncs a managing systemd unit after lifecycle ops; "off" disables
 }
 
 // NewComposeClient creates a new Compose client
@@ -67,6 +68,12 @@ func NewComposeClient(dockerSocket, stacksDir string) *ComposeClient {
 // This enables compatibility when the docker CLI version differs from the daemon.
 func (c *ComposeClient) SetAPIVersion(version string) {
 	c.apiVersion = version
+}
+
+// SetSystemdMode controls systemd unit integration for compose lifecycle
+// operations: "auto" (default) or "off".
+func (c *ComposeClient) SetSystemdMode(mode string) {
+	c.systemdMode = mode
 }
 
 // detectComposeCommand checks which compose command is available.
@@ -462,6 +469,29 @@ func (c *ComposeClient) Execute(ctx context.Context, op *ComposeOperation, onLin
 		}
 	}
 
+	// systemd-managed projects: when a unit owns this compose project's
+	// lifecycle (podman-compose@/docker-compose@ with WorkingDirectory
+	// pointing at the project directory), the compose command below still
+	// runs as usual, but the unit is resynced afterwards via systemctl.
+	// Without that resync an out-of-band "up -d --force-recreate" kills the
+	// unit's foreground "podman-compose up"/"wait" process, systemd runs the
+	// unit's ExecStop (tearing the new containers down again) and, on the
+	// stock template without Restart=, leaves the stack dead. Detection must
+	// happen before the compose run: the unit may die during it.
+	var unit *systemdUnit
+	if c.systemdMode != "off" && op.ProjectName != "" {
+		projectDir := stackDir
+		if projectDir == "" {
+			projectDir = op.WorkDir
+		}
+		if projectDir != "" {
+			switch op.Operation {
+			case "up", "down", "stop", "start", "restart":
+				unit = findComposeUnit(ctx, projectDir, op.ProjectName)
+			}
+		}
+	}
+
 	// Add operation-specific arguments
 	switch op.Operation {
 	case "up":
@@ -631,6 +661,30 @@ func (c *ComposeClient) Execute(ctx context.Context, op *ComposeOperation, onLin
 		log.Debugf("Compose failed: exit=%d error=%s", result.ExitCode, result.Error)
 	} else {
 		log.Debugf("Compose completed: %s (project=%s)", op.Operation, op.ProjectName)
+	}
+
+	// Resync the owning systemd unit. up/start/restart recreate or bounce
+	// containers out from under the unit's tracked process, so restart the
+	// unit to reattach it to the current containers — this also recovers a
+	// unit left failed by an earlier out-of-band update. down/stop leave a
+	// dead tracked process behind; stop clears it.
+	if unit != nil && result.Success {
+		verb := "restart"
+		if op.Operation == "down" || op.Operation == "stop" {
+			verb = "stop"
+		}
+		if onLine != nil {
+			onLine(fmt.Sprintf("systemctl %s %s (resync systemd unit)", verb, unit.Name))
+		}
+		log.Infof("Compose: resyncing systemd unit: systemctl %s %s", verb, unit.Name)
+		if out, sErr := unit.control(ctx, verb); sErr != nil {
+			result.Success = false
+			result.ExitCode = 1
+			result.Error = fmt.Sprintf("compose %s succeeded but systemd resync failed: systemctl %s %s: %v: %s", op.Operation, verb, unit.Name, sErr, out)
+			log.Warnf("Compose: %s", result.Error)
+		} else {
+			result.Output += fmt.Sprintf("\nsystemctl %s %s: OK", verb, unit.Name)
+		}
 	}
 
 	// Stack deletion (#1162): after a successful down with removeFiles, delete

@@ -111,6 +111,7 @@ func Run(cfg *config.Config, stop <-chan os.Signal) error {
 		composeClient.SetAPIVersion(version.APIVersion)
 		log.Debugf("Compose client using API version %s", version.APIVersion)
 	}
+	composeClient.SetSystemdMode(cfg.ComposeSystemd)
 	log.Debugf("Compose stacks directory: %s", cfg.StacksDir)
 
 	client := &Client{
